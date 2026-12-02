@@ -135,6 +135,27 @@ def test_on_save_cancel_skips_save():
     mock_save.assert_not_called()
 
 
+def test_pinned_save_runs_encoding_in_worker_thread():
+    """钉图保存复用异步保存流程，编码不阻塞 GUI 主线程。"""
+    from src import app
+
+    done = threading.Event()
+    info = {}
+
+    def fake_save(img, path):
+        info["thread"] = threading.get_ident()
+        info["path"] = path
+        done.set()
+
+    with patch.object(app, "_ask_save_path", return_value="C:\\chosen\\pin.png"), \
+         patch.object(app, "save_image_as", fake_save):
+        main_id = threading.get_ident()
+        app._save_async(Image.new("RGB", (10, 10)))
+        assert done.wait(5)
+    assert info["thread"] != main_id
+    assert info["path"] == "C:\\chosen\\pin.png"
+
+
 def test_on_save_reports_failure_without_raising():
     """选区保存失败：弹提示而非抛异常（异常不再沿 _exit→_finish 传播到
     Qt 事件循环导致整个应用崩溃）。"""
@@ -291,4 +312,3 @@ def test_single_instance_mutex_blocks_second_acquire():
     h2 = app._acquire_single_instance_mutex(name)
     assert h2 is not None
     ctypes.windll.kernel32.CloseHandle(h2)
-

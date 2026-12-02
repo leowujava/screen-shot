@@ -104,6 +104,26 @@ def test_selector_cancel_passes_none(sel_env):
     assert results["img"] is None
 
 
+def test_selector_pin_passes_region_image_and_logical_position(sel_env):
+    """钉图使用标注图，并传递逻辑位置与选区像素缩放比。"""
+    full = Image.new("RGB", (200, 200), (255, 255, 255))
+    result = {}
+    sel = _make(
+        sel_env, x=10, y=20, width=200, height=200, full_img=full,
+        on_pin=lambda region, img, pos: result.update(
+            region=region, img=img, pos=pos),
+    )
+    sel._mode = "adjust"
+    sel._region = (15, 25, 115, 105)
+    sel._init_region_img()
+    sel._pin()
+    assert result["region"] == (25, 45, 100, 80)
+    assert result["img"].size == (100, 80)
+    assert result["pos"] == (
+        sel._logical_origin_x + 15, sel._logical_origin_y + 25, 1.0)
+    assert sel._finished
+
+
 def test_selector_releases_heavy_memory_after_finish(sel_env):
     """选区结束（回调完成）后释放大块内存：定格截图/底图 pixmap/选区图/撤销快照。
 
@@ -773,7 +793,7 @@ def test_toolbar_has_all_buttons(sel_env):
     for tool in ("move", "brush", "rect", "ellipse", "arrow", "mosaic", "text"):
         assert tool in sel._tool_btns, f"缺少工具按钮: {tool}"
     # 操作按钮
-    for key in ("confirm", "copy", "save", "cancel", "ocr", "undo", "color"):
+    for key in ("confirm", "copy", "save", "pin", "cancel", "ocr", "undo", "color"):
         assert key in sel._tb_btns, f"缺少操作按钮: {key}"
     # 都是 QToolButton（可点击）
     for b in list(sel._tool_btns.values()) + list(sel._tb_btns.values()):
@@ -798,7 +818,7 @@ def _icon_avg_color(icon, size=20):
 
 
 def test_all_toolbar_buttons_use_drawn_icons(sel_env):
-    """全部 14 个工具条按钮（7 工具 + 7 操作）都用矢量绘制图标，不用 emoji 文本。
+    """全部 15 个工具条按钮（7 工具 + 8 操作）都用矢量绘制图标，不用 emoji 文本。
 
     回归：emoji/特殊符号（🔍 🎨 💾 ↩ ⧉ ✓ ✕ ✥ ✏ 等）依赖字体回退，
     在 28×24 小按钮上模糊或缺字形；改用 QPainter 高倍绘制的 QIcon 后
@@ -812,8 +832,8 @@ def test_all_toolbar_buttons_use_drawn_icons(sel_env):
         assert b.text() == "", f"工具 {tool} 不应使用文本图标"
         assert not b.icon().isNull(), f"工具 {tool} 应有矢量图标"
         assert b.toolButtonStyle() == Qt.ToolButtonIconOnly
-    # 7 个操作按钮
-    for key in ("color", "undo", "ocr", "copy", "save", "confirm", "cancel"):
+    # 8 个操作按钮
+    for key in ("color", "undo", "ocr", "copy", "save", "pin", "confirm", "cancel"):
         b = sel._tb_btns[key]
         assert b.text() == "", f"操作 {key} 不应使用文本图标"
         assert not b.icon().isNull(), f"操作 {key} 应有矢量图标"
@@ -821,14 +841,14 @@ def test_all_toolbar_buttons_use_drawn_icons(sel_env):
 
 
 def test_all_icon_painters_produce_non_null_qicons(sel_env):
-    """全部 14 个图标绘制函数都应产出有效非空 QIcon。"""
+    """全部 15 个图标绘制函数都应产出有效非空 QIcon。"""
     from src.ui import selector as s
     fns = list(s.TOOL_ICON_FNS.values()) + [
         s._paint_icon_ocr, s._paint_icon_color, s._paint_icon_save,
         s._paint_icon_undo, s._paint_icon_copy,
-        s._paint_icon_confirm, s._paint_icon_cancel,
+        s._paint_icon_confirm, s._paint_icon_cancel, s._paint_icon_pin,
     ]
-    assert len(fns) == 14, "应有 14 个图标绘制函数"
+    assert len(fns) == 15, "应有 15 个图标绘制函数"
     for fn in fns:
         icon = s._tb_icon(fn)
         assert not icon.isNull(), f"{fn.__name__} 产出的 QIcon 为空"
@@ -1602,7 +1622,8 @@ def test_toolbar_action_tail_order(sel_env):
     sel = _make(sel_env, width=1920, height=1080)
     btns = sel.tb_win.findChildren(QToolButton)
     idx = {b: i for i, b in enumerate(btns)}
-    order = [idx[sel._tb_btns[k]] for k in ("copy", "save", "cancel", "confirm")]
+    order = [idx[sel._tb_btns[k]]
+             for k in ("copy", "save", "pin", "cancel", "confirm")]
     assert order == sorted(order), f"尾部顺序应为 复制→保存→取消→确认，实际索引 {order}"
 
 

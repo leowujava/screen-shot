@@ -245,6 +245,20 @@ def _paint_icon_save(p, s, c):
                     QPointF(s * 0.70, s * 0.78), QPointF(s * 0.70, s * 0.66)])
 
 
+def _paint_icon_pin(p, s, c):
+    """钉图：图钉头部、针杆与尖端。"""
+    pen = QPen(c, max(1.5, s * 0.08))
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+    p.drawRoundedRect(QRectF(s * 0.32, s * 0.18, s * 0.36, s * 0.28),
+                      s * 0.05, s * 0.05)
+    p.drawLine(QPointF(s * 0.38, s * 0.48), QPointF(s * 0.62, s * 0.48))
+    p.drawLine(QPointF(s * 0.50, s * 0.48), QPointF(s * 0.50, s * 0.82))
+    p.drawLine(QPointF(s * 0.50, s * 0.82), QPointF(s * 0.42, s * 0.70))
+
+
 def _paint_icon_confirm(p, s, c):
     """确认：对勾（细线条，参考设计样式）。"""
     pen = QPen(c, max(1.6, s * 0.09))

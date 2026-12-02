@@ -24,7 +24,8 @@ from .theme import (
 from .tb_icons import (
     TB_ICON_SIZE, TOOL_ICON_FNS, _tb_icon,
     _paint_icon_cancel, _paint_icon_color, _paint_icon_confirm,
-    _paint_icon_copy, _paint_icon_ocr, _paint_icon_save, _paint_icon_undo,
+    _paint_icon_copy, _paint_icon_ocr, _paint_icon_pin, _paint_icon_save,
+    _paint_icon_undo,
 )
 from .widgets import _Toolbar
 
@@ -100,9 +101,12 @@ class ToolbarMixin:
 
         bar.addWidget(self._tb_sep())
 
-        # 尾部动作（顺序对齐参考设计）：复制 / 保存(下载) / 取消(红 X) / 确认(绿 ✓)
+        # 尾部动作：复制 / 保存 / 钉图 / 取消(红 X) / 确认(绿 ✓)
         self._tb_icon_btn(bar, "copy", _paint_icon_copy, "复制", self._copy)
         self._tb_icon_btn(bar, "save", _paint_icon_save, "保存", self._save)
+        pin_btn = self._tb_icon_btn(
+            bar, "pin", _paint_icon_pin, "钉图", self._pin)
+        pin_btn.setEnabled(self.on_pin is not None)
         self._tb_icon_btn(bar, "cancel", _paint_icon_cancel, "取消", self._cancel,
                           color=TB_CANCEL_FG)
         self._tb_icon_btn(bar, "confirm", _paint_icon_confirm, "确认", self._confirm,

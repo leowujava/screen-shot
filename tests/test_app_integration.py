@@ -27,3 +27,22 @@ def test_process_region_selection_none_region_does_nothing():
         app.process_region_selection(None, None)
         mock_copy.assert_not_called()
         mock_save.assert_not_called()
+
+
+def test_on_pin_holds_window_until_closed(qt_app):
+    """钉图窗口由模块列表持有，关闭后移除引用。"""
+    from src import app
+
+    app._pinned_holder.clear()
+    image = Image.new("RGB", (20, 10), (255, 0, 0))
+    try:
+        app._on_pin((0, 0, 20, 10), image, (12, 34, 1.0))
+        qt_app.processEvents()
+        assert len(app._pinned_holder) == 1
+        window = app._pinned_holder[0]
+        assert window.isVisible()
+        assert window.pos().x() == 12 and window.pos().y() == 34
+        window.close()
+        assert app._pinned_holder == []
+    finally:
+        app._pinned_holder.clear()

@@ -20,11 +20,13 @@ from .core.capture import (
 )
 from .core.config import DEFAULT_HOTKEYS, get_config
 from .ui.selector import Selector
+from .ui.pinned import PinnedImage
 
-# 全局持有：Qt 应用、主线程调度器、未结束的选区窗口
+# 全局持有：Qt 应用、主线程调度器、未结束的选区窗口与钉图窗口
 # （选区窗口由 C++ 端引用计数管理，Python 对象被 GC 时窗口会提前销毁）
 _gui = {}
 _selector_holder = []
+_pinned_holder = []
 
 
 class _GuiDispatcher(QObject):
@@ -164,24 +166,42 @@ def _on_copy(region, annotated_img):
     _safe_copy_to_clipboard(annotated_img)
 
 
-def _on_save(region, annotated_img):
-    """选区"保存"回调：region 为 None（取消）时不做任何事。
-
-    先在主线程弹"另存为"对话框选择路径（取消则不保存）；PNG 编码是
-    CPU 密集操作：放到工作线程执行，避免大选区（数秒级）卡住主线程
-    事件循环；失败弹提示（_safe_save_as），不再让异常沿
-    _exit → _finish 传播到 Qt 事件循环导致整个应用崩溃。
-    """
-    if region is None:
-        return
+def _save_async(img):
+    """弹出另存为对话框，并在线程中保存图片。"""
     path = _ask_save_path()
     if path is None:
         return
 
     def worker():
-        _safe_save_as(annotated_img, path)
+        _safe_save_as(img, path)
 
     threading.Thread(target=worker, daemon=True).start()
+
+
+def _on_save(region, annotated_img):
+    """选区"保存"回调：取消时不做任何事；保存编码在线程中完成。"""
+    if region is None:
+        return
+    _save_async(annotated_img)
+
+
+def _on_pin(region, annotated_img, pos):
+    """创建并持有一张钉图；关闭窗口时释放 Python 引用。"""
+    if region is None or annotated_img is None:
+        return
+
+    def on_close(window):
+        if window in _pinned_holder:
+            _pinned_holder.remove(window)
+
+    window = PinnedImage(
+        annotated_img, pos,
+        on_copy=_safe_copy_to_clipboard,
+        on_save=_save_async,
+        on_close=on_close,
+    )
+    _pinned_holder.append(window)
+    window.show()
 
 
 def _has_active_selector():
@@ -207,6 +227,7 @@ def open_region_selector(vx, vy, vsize):
         on_select=process_region_selection,
         on_copy=_on_copy,
         on_save=_on_save,
+        on_pin=_on_pin,
     )
     _selector_holder.append(sel)
     sel.show()

@@ -30,10 +30,10 @@ def test_selector_reexports_are_same_objects():
 
 
 def test_all_tool_icons_reexported():
-    """14 个图标绘制函数全部可从 selector 访问（测试直接引用）。"""
+    """15 个图标绘制函数全部可从 selector 访问（测试直接引用）。"""
     for name in ("move", "brush", "rect", "ellipse", "arrow", "mosaic",
                  "text", "undo", "copy", "ocr", "color", "save",
-                 "confirm", "cancel"):
+                 "confirm", "cancel", "pin"):
         fn = getattr(selector, f"_paint_icon_{name}")
         assert fn is getattr(tb_icons, f"_paint_icon_{name}")
 

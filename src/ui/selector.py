@@ -67,7 +67,7 @@ from .tb_icons import (
     _paint_icon_arrow, _paint_icon_brush, _paint_icon_cancel,
     _paint_icon_color, _paint_icon_confirm, _paint_icon_copy,
     _paint_icon_ellipse, _paint_icon_mosaic, _paint_icon_move,
-    _paint_icon_ocr, _paint_icon_rect, _paint_icon_save,
+    _paint_icon_ocr, _paint_icon_pin, _paint_icon_rect, _paint_icon_save,
     _paint_icon_text, _paint_icon_undo,
 )
 from .widgets import _OcrResultDialog, _Toolbar
@@ -99,6 +99,7 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
       annotated_img = PIL Image（选区 crop + 标注）
     on_copy: 复制回调，签名同 on_select
     on_save: 保存回调，签名同 on_select
+    on_pin: 钉图回调，参数为 (region, annotated_img, (logical_x, logical_y, dpr))
     capture_screen: 可选的整屏截图函数（无参，返回 PIL Image），
                     full_img 为 None 时框选完成后调用。
     """
@@ -134,7 +135,7 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
     _ocr_failed = Signal(str)
 
     def __init__(self, x, y, width, height, full_img, on_select,
-                 on_copy, on_save, capture_screen=None):
+                 on_copy, on_save, capture_screen=None, on_pin=None):
         super().__init__()
         # 注意：不能叫 self.x/y/width/height——会覆盖 QWidget 同名方法
         self.origin_x = x
@@ -146,6 +147,7 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
         self.on_select = on_select
         self.on_copy = on_copy
         self.on_save = on_save
+        self.on_pin = on_pin
         self.result = None
         self._mode = "select"
         self._region = None
@@ -718,6 +720,20 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
             return
         self.result = region
         self._finish(lambda: self.on_save(region, self._region_img))
+
+    def _pin(self):
+        if self.on_pin is None:
+            return
+        region = self._to_virtual_region()
+        if region is None:
+            self._cancel()
+            return
+        l, t, _, _ = self._region
+        pos = (self._logical_origin_x + round(l),
+               self._logical_origin_y + round(t),
+               self._region_scale)
+        self.result = region
+        self._finish(lambda: self.on_pin(region, self._region_img, pos))
 
     def _cancel(self):
         self.result = None

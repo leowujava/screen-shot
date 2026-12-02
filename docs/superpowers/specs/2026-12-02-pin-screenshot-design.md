@@ -52,10 +52,14 @@
 2. **Selector**（`selector.py`）
    - 构造参数新增 `on_pin=None`（关键字参数，默认 None，兼容既有调用/测试）
    - 新动作 `_pin()`：与 `_copy`/`_save` 同样走 `_finish()`，回调
-     `on_pin(region, img)`；选区窗口正常退出并释放大图内存
+     `on_pin(region, img, pos)`，`pos = (逻辑x, 逻辑y, dpr)`——选区在虚拟桌面的
+     逻辑位置与物理/逻辑比（高 DPI 下钉图 100% 显示尺寸才等于选区屏幕尺寸）；
+     选区窗口正常退出并释放大图内存
 3. **PinnedImage 窗口**（新文件 `src/ui/pinned.py`）
    - `Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint`，paintEvent 绘制 QPixmap
-   - 初始位置 = 选区在虚拟桌面的逻辑位置；初始缩放 100%
+     （pixmap 设 `devicePixelRatio = dpr`）
+   - 初始位置 = 选区在虚拟桌面的逻辑位置；初始缩放 100%（窗口逻辑尺寸 =
+     图片物理尺寸 ÷ dpr）
    - 左键按住拖动移动；滚轮缩放（每格 ×1.1，范围 10%–500%，以鼠标位置为锚点）
    - Esc / 双击关闭；右键 `QMenu`：复制 / 保存 / 重置大小 / 关闭
    - 关闭时从持有列表移除自身

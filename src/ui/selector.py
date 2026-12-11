@@ -53,7 +53,7 @@ from ..core.config import get_config
 from ..core.drawing import (
     UndoStack, arrow_geometry, draw_text, get_ocr_engine, ocr_result_to_text,
 )
-from ..core.screenmap import build_mappings, qt_virtual_origin
+# screenmap 映射层已移除（物理坐标系重构）；Task 4 会加 get_monitor_dpi_for_rect
 
 from .theme import (
     BORDER_INNER, BORDER_OUTLINE, CROSSHAIR_COLOR, CROSSHAIR_WIDTH,
@@ -210,17 +210,29 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
         self._scale_x = width / self._actual_w if self._actual_w else 1.0
         self._scale_y = height / self._actual_h if self._actual_h else 1.0
         self._region_scale = self._scale_x
-        # 逐显示器映射：逻辑局部矩形 → 整屏截图物理矩形。
-        # 真实显示器信息一致时精确到每块屏（混合 DPI）；否则退化为整屏均匀缩放。
-        self._screens, self._mapping_exact = build_mappings(
-            self._actual_w, self._actual_h, width, height)
-        # 窗口几何使用 Qt 逻辑坐标；origin_x/y 仍是截图物理坐标（输出用）。
-        # Qt 可用时以它的虚拟桌面逻辑原点定位窗口/工具条（高 DPI、多屏都正确）；
-        # 查询失败（纯逻辑测试）才回退到调用方传入的坐标。
-        self._logical_origin_x, self._logical_origin_y = (
-            qt_virtual_origin() or (x, y))
+        # 映射层已移除（物理坐标系）：fallback 值保持代码可运行，Task 3 彻底重写
+        self._screens = []
+        self._mapping_exact = False
+        # 窗口几何：Task 3 会改为物理坐标；当前用传入坐标作 fallback
+        self._logical_origin_x, self._logical_origin_y = x, y
         self.setGeometry(self._logical_origin_x, self._logical_origin_y,
                          self._actual_w, self._actual_h)
+
+        # --- 诊断日志：双屏坐标映射关键数据 ---
+        get_logger().info(
+            "Selector init: physical=%dx%d logical=%dx%d scale=(%.4f,%.4f) "
+            "exact=%s origin_phys=(%d,%d) origin_logical=(%d,%d) "
+            "screens=%d",
+            width, height, self._actual_w, self._actual_h,
+            self._scale_x, self._scale_y, self._mapping_exact,
+            x, y, self._logical_origin_x, self._logical_origin_y,
+            len(self._screens))
+        for i, m in enumerate(self._screens):
+            get_logger().info(
+                "  mapping[%d]: logical=(%d,%d,%d,%d) physical=(%d,%d,%d,%d) "
+                "scale=(%.2f,%.2f)",
+                i, m.lx, m.ly, m.lw, m.lh, m.px, m.py, m.pw, m.ph,
+                m.sx, m.sy)
 
         if self.full_img is not None:
             self._base_pixmap = self._build_base_pixmap(self.full_img)
@@ -549,6 +561,9 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
         self.full_img = full
         self._base_pixmap = self._build_base_pixmap(full)
         self._apply_window_opacity()
+        get_logger().info(
+            "freeze_selection: captured=%s expected_physical=%dx%d",
+            full.size, self.virtual_width, self.virtual_height)
 
     def _abort_capture(self, exc):
         """截屏/裁剪失败兜底：回到 select 模式并提示，异常不穿透 Qt 事件循环。"""

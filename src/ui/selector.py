@@ -53,7 +53,8 @@ from ..core.config import get_config
 from ..core.drawing import (
     UndoStack, arrow_geometry, draw_text, get_ocr_engine, ocr_result_to_text,
 )
-# screenmap 映射层已移除（物理坐标系重构）；Task 4 会加 get_monitor_dpi_for_rect
+# screenmap 映射层已移除（物理坐标系）；get_monitor_dpi_for_rect 用于 _pin
+from ..core.screenmap import get_monitor_dpi_for_rect
 
 from .theme import (
     BORDER_INNER, BORDER_OUTLINE, CROSSHAIR_COLOR, CROSSHAIR_WIDTH,
@@ -665,8 +666,9 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
         if region is None:
             self._cancel()
             return
-        l, t, _, _ = self._region
-        pos = (l + self.origin_x, t + self.origin_y, 1.0)
+        l, t, r, b = self._region
+        dpr = get_monitor_dpi_for_rect((l, t, r, b)) / 96.0
+        pos = (l + self.origin_x, t + self.origin_y, dpr)
         self.result = region
         self._finish(lambda: self.on_pin(region, self._region_img, pos))
 

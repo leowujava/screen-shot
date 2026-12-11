@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..core.screenmap import get_monitor_dpi_for_rect
 from .theme import (
     PALETTE, TB_ACTIVE, TB_BG, TB_CANCEL_FG, TB_CONFIRM_FG,
     TB_DISABLED, TB_FG, TB_HOVER, TB_SEP,
@@ -228,6 +229,8 @@ class ToolbarMixin:
         首次显示：先（隐藏状态下）测量尺寸，再直接以最终几何 show，
         避免窗口在默认位置以空内容闪现一帧（白底闪烁）。
         后续帧：只 setGeometry 移动，不重新布局。
+
+        物理坐标系下按所在屏幕 DPR 缩放工具栏尺寸，保持视觉一致。
         """
         self._tb_region = (pos[0], pos[1], pos[2], pos[3])
         tb = self.tb_win
@@ -239,9 +242,12 @@ class ToolbarMixin:
         if self._tb_row_state != row_state:
             self._measure_toolbar()
             self._tb_row_state = row_state
+        # 按选区所在屏幕 DPR 缩放工具栏（物理坐标系下 UI 元素需手动放大）
+        dpr = get_monitor_dpi_for_rect(pos) / 96.0
         x, y = pos[0], pos[1]
         h = size[3]
-        tb_w, tb_h = self._tb_size
+        tb_w = int(self._tb_size[0] * dpr)
+        tb_h = int(self._tb_size[1] * dpr)
         W, H = self._actual_w, self._actual_h
         ty = y + h + 4
         if ty + tb_h > H:

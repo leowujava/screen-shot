@@ -22,7 +22,6 @@ class PinnedImage(QWidget):
         self._dpr = dpr if dpr > 0 else 1.0
         self._zoom = 1.0
         self._pixmap = _pil_to_qpixmap(img)
-        self._pixmap.setDevicePixelRatio(self._dpr)
         self._drag_offset = None
         self._resize_start = None
         self._resize_direction = None
@@ -38,9 +37,10 @@ class PinnedImage(QWidget):
         self.setGeometry(pos[0], pos[1], *self._logical_size())
 
     def _logical_size(self):
+        """物理坐标系下窗口尺寸 = 图像物理像素 × zoom（无需 DPR 换算）。"""
         return (
-            max(1, round(self._pixmap.width() / self._dpr * self._zoom)),
-            max(1, round(self._pixmap.height() / self._dpr * self._zoom)),
+            max(1, round(self._pixmap.width() * self._zoom)),
+            max(1, round(self._pixmap.height() * self._zoom)),
         )
 
     def _zoom_at(self, anchor, direction):

@@ -1819,3 +1819,21 @@ def test_crop_region_physical_direct(sel_env):
     img = sel._crop_region(sel._region)
     assert img.size == (500, 400)
     assert img.getpixel((250, 200)) == (255, 0, 0)  # 红色 = 右屏内容
+
+
+def test_toolbar_scales_by_dpr(sel_env, monkeypatch):
+    """工具栏按所在屏幕 DPR 缩放，DPR 查询使用选区物理矩形。"""
+    calls = []
+    def fake_dpi(rect):
+        calls.append(rect)
+        return 144.0  # 150%
+    monkeypatch.setattr("src.ui.selector_toolbar.get_monitor_dpi_for_rect", fake_dpi)
+    sel = _make(sel_env, width=5760, height=2160)
+    sel._tb_show((4000, 200, 4500, 600), (4000, 200, 500, 400))
+    # DPR 查询被调用，且传入的矩形包含选区中心点
+    assert len(calls) >= 1
+    rect = calls[0]
+    assert rect[0] <= 4250 <= rect[2]  # 选区中心 x 在查询矩形内
+    assert rect[1] <= 400 <= rect[3]  # 选区中心 y 在查询矩形内
+    # 工具栏已定位（_tb_pos 非 None）
+    assert sel._tb_pos is not None

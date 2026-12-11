@@ -338,17 +338,12 @@ def test_virtual_coord_conversion(sel_env):
 
 
 def test_to_virtual_region(sel_env):
+    """物理坐标下 _to_virtual_region 直接加 origin 偏移，无缩放。"""
     sel = _make(sel_env, x=-1920, width=3840, height=1080)
     assert sel._to_virtual_region() is None
     sel._region = (100, 50, 300, 150)
-    # scale 1.0：canvas 坐标直接 + x 偏移
-    sel._scale_x = 1.0
-    sel._scale_y = 1.0
+    # 物理坐标：直接 + origin 偏移
     assert sel._to_virtual_region() == (-1820, 50, 200, 100)
-    # scale 2.0：先乘 scale 再加偏移
-    sel._scale_x = 2.0
-    sel._scale_y = 2.0
-    assert sel._to_virtual_region() == (-1720, 100, 400, 200)
 
 
 # =================================================================== #
@@ -356,16 +351,14 @@ def test_to_virtual_region(sel_env):
 # =================================================================== #
 
 def test_high_dpi_base_image_is_scaled_not_clipped(sel_env, monkeypatch):
-    """150% 缩放下底图必须整图缩放到逻辑窗口，而不是 1:1 贴图被裁掉右下角。"""
-    monkeypatch.setattr(sel_mod, "_virtual_screen_size", lambda: (100, 100))
+    """物理坐标系下底图直接 1:1 显示（无需缩放），选区内容不错位。"""
     full = Image.new("RGB", (150, 150), (255, 255, 255))
     ImageDraw.Draw(full).rectangle([75, 0, 149, 149], fill=(200, 30, 30))
 
     sel = _make(sel_env, width=150, height=150, full_img=full)
-    assert sel._scale_x == 1.5
-    # 显示底图是逻辑尺寸（100x100），不是物理尺寸（150x150）
+    # 底图是物理尺寸 150x150（1:1，无缩放）
     assert sel._base_pixmap is not None
-    assert (sel._base_pixmap.width(), sel._base_pixmap.height()) == (100, 100)
+    assert (sel._base_pixmap.width(), sel._base_pixmap.height()) == (150, 150)
 
     sel._mode = "adjust"
     sel._region = (10, 10, 50, 50)
@@ -373,88 +366,79 @@ def test_high_dpi_base_image_is_scaled_not_clipped(sel_env, monkeypatch):
     sel._masks_hidden = True
     sel.update()
     img = _render_image(sel)
-    # 物理右半红块映射到逻辑 x >= 50：旧实现只显示左上 100x100，右侧会是黑/白
-    # （避开选区手柄：手柄是 24x24 白底方块，会盖住边缘附近的点）
+    # 物理右半红块在 x >= 75：底图 1:1 显示，右侧可见红色
     assert _close(_rgb(img, 40, 20), (255, 255, 255), 10)
-    assert _close(_rgb(img, 70, 20), (200, 30, 30), 10)
-    assert _close(_rgb(img, 90, 90), (200, 30, 30), 10)
+    assert _close(_rgb(img, 100, 20), (200, 30, 30), 10)
+    assert _close(_rgb(img, 120, 120), (200, 30, 30), 10)
 
 
 def test_high_dpi_crop_uses_physical_pixels(sel_env, monkeypatch):
-    """高 DPI 选区裁剪必须按比例取物理像素，输出原始分辨率。"""
-    monkeypatch.setattr(sel_mod, "_virtual_screen_size", lambda: (100, 100))
+    """物理坐标下选区裁剪直接取物理像素，输出与选区 1:1。"""
     full = Image.new("RGB", (150, 150), (255, 255, 255))
     full.putpixel((75, 75), (255, 0, 0))
 
     sel = _make(sel_env, width=150, height=150, full_img=full)
     sel._mode = "adjust"
-    sel._region = (40, 40, 60, 60)  # 逻辑 20x20 → 物理 30x30
+    sel._region = (60, 60, 90, 90)  # 物理 30x30，包含 (75,75)
     sel._init_region_img()
 
     assert (sel._region_img.width, sel._region_img.height) == (30, 30)
-    # 物理 (75,75) 对应选区局部 (15,15)
+    # 物理 (75,75) 对应选区局部 (75-60, 75-60) = (15,15)
     assert sel._region_img.getpixel((15, 15)) == (255, 0, 0)
     assert sel._region_img.getpixel((5, 5)) == (255, 255, 255)
     assert sel._to_virtual_region() == (60, 60, 30, 30)
 
 
 def test_high_dpi_annotation_coordinates_are_scaled(sel_env, monkeypatch):
-    """标注鼠标坐标与线宽必须按物理比例缩放，否则标注会画在错误位置。"""
-    monkeypatch.setattr(sel_mod, "_virtual_screen_size", lambda: (100, 100))
+    """物理坐标下标注坐标直接映射，无缩放。"""
     full = Image.new("RGB", (150, 150), (255, 255, 255))
 
     sel = _make(sel_env, width=150, height=150, full_img=full)
     sel._mode = "adjust"
-    sel._region = (10, 10, 90, 90)  # 逻辑 80x80 → 物理 120x120
+    sel._region = (10, 10, 90, 90)  # 物理 80x80
     sel._init_region_img()
-    assert sel._region_img.size == (120, 120)
+    assert sel._region_img.size == (80, 80)
 
     sel.tool = "rect"
     sel.color = "#ff0000"
     sel.width_attr = 2
-    sel.mousePressEvent(Event(20, 20))    # 物理 (15,15)
-    sel.mouseReleaseEvent(Event(80, 80))  # 物理 (105,105)
-    assert sel.draw_start == (15, 15)
-    # 左边界 x=15、y=60 应为红线
-    assert _close(sel._region_img.getpixel((15, 60)), (255, 0, 0), 25)
+    sel.mousePressEvent(Event(20, 20))    # 选区局部 (10, 10)
+    sel.mouseReleaseEvent(Event(80, 80))  # 选区局部 (70, 70)
+    assert sel.draw_start == (10, 10)
+    # 左边界 x=10、y=40 应为红线
+    assert _close(sel._region_img.getpixel((10, 40)), (255, 0, 0), 25)
 
 
 def test_high_dpi_selection_render_keeps_physical_detail(sel_env, monkeypatch):
-    """选区 pixmap 使用 DPR，显示尺寸为逻辑大小但保留物理像素细节。"""
-    monkeypatch.setattr(sel_mod, "_virtual_screen_size", lambda: (100, 100))
+    """物理坐标下选区 pixmap 无 DPR（1:1 物理像素直接绘制）。"""
     full = Image.new("RGB", (150, 150), (255, 255, 255))
     sel = _make(sel_env, width=150, height=150, full_img=full)
     sel._mode = "adjust"
     sel._region = (20, 20, 80, 80)
     sel._init_region_img()
     sel._render_all()
-    assert sel._region_pixmap.devicePixelRatio() == pytest.approx(1.5)
-    assert (sel._region_img.width, sel._region_img.height) == (90, 90)
+    # 无 DPR 缩放：物理像素 1:1
+    assert sel._region_pixmap.devicePixelRatio() == pytest.approx(1.0)
+    assert (sel._region_img.width, sel._region_img.height) == (60, 60)
 
 
 def test_mixed_dpi_crop_uses_screen_scale(sel_env):
-    """混合 DPI 下选区裁剪按所在显示器的物理比例换算（而非全局比例）。"""
-    from src.core.screenmap import ScreenMapping
+    """物理坐标下多屏裁剪直接取物理像素（无逐屏映射）。"""
+    # 模拟：左屏 4K (0,0,3840,2160) 绿色，右屏 1080p (3840,0,5760,1080) 红色
+    sel = _make(sel_env, width=5760, height=2160)
+    sel.full_img = Image.new("RGB", (5760, 2160), (0, 0, 0))
+    sel.full_img.paste(Image.new("RGB", (3840, 2160), (0, 255, 0)), (0, 0))
+    sel.full_img.paste(Image.new("RGB", (1920, 1080), (255, 0, 0)), (3840, 0))
 
-    sel = _make(sel_env, width=2880, height=1080)
-    sel._actual_w, sel._actual_h = 2880, 1080
-    sel._scale_x, sel._scale_y = 2.0, 2.0  # 全局比例（混合 DPI 下并不准确）
-    sel._mapping_exact = True
-    sel._screens = [
-        ScreenMapping(0, 0, 1920, 1080, 0, 0, 1920, 1080, 1.0, 1.0),
-        ScreenMapping(960, 0, 1920, 1080, 1920, 0, 3840, 2160, 2.0, 2.0),
-    ]
-    sel.full_img = Image.new("RGB", (5760, 2160), (255, 255, 255))
-    sel.full_img.putpixel((2100, 300), (255, 0, 0))
-
+    # 左屏选区：物理坐标直接裁剪
     sel._mode = "adjust"
-    sel._region = (1000, 100, 1100, 200)  # 第二块屏（逻辑）内
+    sel._region = (500, 300, 1500, 800)
     sel._init_region_img()
 
-    assert sel._region_scale == 2.0
-    assert sel._region_img.size == (200, 200)
-    assert sel._region_img.getpixel((100, 100)) == (255, 0, 0)
-    assert sel._to_virtual_region() == (2000, 200, 200, 200)
+    assert sel._region_img.size == (1000, 500)
+    # 左屏内容 = 绿色
+    assert sel._region_img.getpixel((500, 250)) == (0, 255, 0)
+    assert sel._to_virtual_region() == (500, 300, 1000, 500)
 
 
 
@@ -538,15 +522,8 @@ def test_select_to_adjust_flow(sel_env):
     # 确认
     sel._confirm()
     assert sel.result is not None
-    # 区域 (50, 50, 300, 200) 经 scale 映射后转为 mss 虚拟桌面坐标
-    l, t, r, b = 50, 50, 300, 200
-    sx, sy = sel._scale_x, sel._scale_y
-    vx_l = int(l * sx)
-    vx_t = int(t * sy)
-    vx_r = int(r * sx)
-    vx_b = int(b * sy)
-    assert sel.result == (vx_l + sel.origin_x, vx_t + sel.origin_y,
-                          vx_r - vx_l, vx_b - vx_t)
+    # 物理坐标：区域 (50, 50, 300, 200) 直接 + origin 偏移
+    assert sel.result == (50 + sel.origin_x, 50 + sel.origin_y, 250, 150)
 
 
 def test_4k_full_screen_selection(sel_env):

@@ -135,13 +135,8 @@ class MouseMixin:
             self._region = self._normalize((x1, y1, x2, y2))
             if self._region:
                 l, t, r, b = self._region
-                # 标签显示实际输出（物理）尺寸，高 DPI 下与保存结果一致
-                scale = self._region_scale_for(self._region)
-                self._crosshair = (
-                    x, y,
-                    int(round((r - l) * scale)),
-                    int(round((b - t) * scale)),
-                )
+                # 标签显示实际输出（物理）尺寸
+                self._crosshair = (x, y, r - l, b - t)
             self._render_all()
             return
         # 手柄 resize / 移动
@@ -179,10 +174,9 @@ class MouseMixin:
         # 标注
         if self.drawing and self._region_img is not None:
             rx, ry = self._region_point(x, y)
-            s = self._region_scale
             if self.tool == "brush":
                 draw_brush(self._region_img, [self._brush_last, (rx, ry)],
-                           self.color, self.width_attr * s)
+                           self.color, self.width_attr)
                 # 局部 patch 增量更新：只转换"自上次整图转换以来"累计线段
                 # 包围盒，避免每帧整图转换，也不能只转最后一段（会丢轨迹）。
                 # 每 _BRUSH_FULL_REFRESH_EVERY 段整图补齐一次，防止包围盒膨胀。
@@ -269,10 +263,11 @@ class MouseMixin:
             old_img = self._region_img
             old_region = moved_from
             if (old_img is not None and old_region is not None
-                    and old_img.size == self._region_img_size(self._region)):
-                old_base = self._crop_region(old_region, self._region_scale)
+                    and old_img.size == (self._region[2] - self._region[0],
+                                         self._region[3] - self._region[1])):
+                old_base = self._crop_region(old_region)
                 if old_base.size == old_img.size:
-                    new_base = self._crop_region(self._region, self._region_scale)
+                    new_base = self._crop_region(self._region)
                     self._region_img = self._rebase_annotations(
                         old_img, old_base, new_base)
                     self.undo.map(
@@ -296,7 +291,6 @@ class MouseMixin:
         rx, ry = self._region_point(x, y)
         sx, sy = self.draw_start
         self._draw_start_logical = None
-        s = self._region_scale
         self._preview = None
         if self.tool == "brush":
             # 画笔已在拖动中增量绘制；重置累计 patch 状态（下方统一整图转换）
@@ -305,7 +299,7 @@ class MouseMixin:
         elif self.tool == "rect":
             draw_rect(self._region_img,
                       [min(sx, rx), min(sy, ry), max(sx, rx), max(sy, ry)],
-                      self.color, self.width_attr * s)
+                      self.color, self.width_attr)
         elif self.tool == "ellipse":
             if abs(rx - sx) < 1 and abs(ry - sy) < 1:
                 self._refresh_region_pixmap()
@@ -317,19 +311,19 @@ class MouseMixin:
                 ex0, ey0, ex1, ey1 = self._constrain_ellipse(sx, sy, rx, ry)
             draw_ellipse(self._region_img,
                          [min(ex0, ex1), min(ey0, ey1), max(ex0, ex1), max(ey0, ey1)],
-                         self.color, self.width_attr * s)
+                         self.color, self.width_attr)
         elif self.tool == "arrow":
             if abs(rx - sx) < 1 and abs(ry - sy) < 1:
                 self._refresh_region_pixmap()
                 self.update()
                 return
             draw_arrow(self._region_img, (sx, sy), (rx, ry),
-                       self.color, self.width_attr * s)
+                       self.color, self.width_attr)
         elif self.tool == "mosaic":
             self._region_img = mosaic(
                 self._region_img,
                 min(sx, rx), min(sy, ry), max(sx, rx), max(sy, ry),
-                block=24 * s)
+                block=24)
         self._refresh_region_pixmap()
         self.update()
         # 标注完成后确保工具条保持在最前（topmost 标志已含在窗口标志中，

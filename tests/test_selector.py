@@ -1802,3 +1802,20 @@ def test_text_font_size_scales_with_width(sel_env):
                    if sel._region_img.getpixel((x, y)) != (255, 255, 255))
 
     assert dark_count(10) > dark_count(2)
+
+
+# =================================================================== #
+# 物理坐标系（Task 3 新增）
+# =================================================================== #
+
+def test_crop_region_physical_direct(sel_env):
+    """物理坐标下 _crop_region 直接裁剪，无缩放。"""
+    from PIL import Image
+    sel = _make(sel_env, width=5760, height=2160)
+    sel.full_img = Image.new("RGB", (5760, 2160), (128, 128, 128))
+    # 右屏区域填红
+    sel.full_img.paste(Image.new("RGB", (1920, 1080), (255, 0, 0)), (3840, 0))
+    sel._region = (4000, 200, 4500, 600)
+    img = sel._crop_region(sel._region)
+    assert img.size == (500, 400)
+    assert img.getpixel((250, 200)) == (255, 0, 0)  # 红色 = 右屏内容

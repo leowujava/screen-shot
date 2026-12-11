@@ -164,8 +164,6 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
         self._brush_bbox = None   # 自上次整图转换以来全部线段点的累计包围盒（选区局部坐标）
         self._brush_moves = 0     # 自上次整图转换以来的 move 段数（周期补齐计数）
         self._label_fm = None     # 十字准星尺寸标签 QFontMetrics（惰性缓存，避免每帧重建）
-        # 选区图物理分辨率 / 逻辑分辨率之比（高 DPI 下 > 1；普通屏为 1）
-        self._region_scale = 1.0
         self._draw_start_logical = None
         self._tb_visible = False
         self._tb_size = None
@@ -201,38 +199,11 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
 
-        # 动态计算实际屏幕大小（虚拟桌面，Qt 逻辑像素）
-        self._actual_w, self._actual_h = _virtual_screen_size()
-        if self._actual_w <= 0 or self._actual_h <= 0:
-            # 查询失败（如测试环境）：退回调用方传入的尺寸
-            self._actual_w, self._actual_h = width, height
-        # 全局缩放比：mss 物理像素 / Qt 逻辑像素（单屏高 DPI 下即 DPR）
-        self._scale_x = width / self._actual_w if self._actual_w else 1.0
-        self._scale_y = height / self._actual_h if self._actual_h else 1.0
-        self._region_scale = self._scale_x
-        # 映射层已移除（物理坐标系）：fallback 值保持代码可运行，Task 3 彻底重写
-        self._screens = []
-        self._mapping_exact = False
-        # 窗口几何：Task 3 会改为物理坐标；当前用传入坐标作 fallback
+        # 物理坐标系：传入的 width/height 即物理像素尺寸，直接使用
+        self._actual_w, self._actual_h = width, height
+        # toolbar 暂用物理坐标定位（Task 4 加 DPR 缩放）
         self._logical_origin_x, self._logical_origin_y = x, y
-        self.setGeometry(self._logical_origin_x, self._logical_origin_y,
-                         self._actual_w, self._actual_h)
-
-        # --- 诊断日志：双屏坐标映射关键数据 ---
-        get_logger().info(
-            "Selector init: physical=%dx%d logical=%dx%d scale=(%.4f,%.4f) "
-            "exact=%s origin_phys=(%d,%d) origin_logical=(%d,%d) "
-            "screens=%d",
-            width, height, self._actual_w, self._actual_h,
-            self._scale_x, self._scale_y, self._mapping_exact,
-            x, y, self._logical_origin_x, self._logical_origin_y,
-            len(self._screens))
-        for i, m in enumerate(self._screens):
-            get_logger().info(
-                "  mapping[%d]: logical=(%d,%d,%d,%d) physical=(%d,%d,%d,%d) "
-                "scale=(%.2f,%.2f)",
-                i, m.lx, m.ly, m.lw, m.lh, m.px, m.py, m.pw, m.ph,
-                m.sx, m.sy)
+        self.setGeometry(x, y, width, height)
 
         if self.full_img is not None:
             self._base_pixmap = self._build_base_pixmap(self.full_img)
@@ -259,48 +230,8 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
                               else FULL_WINDOW_OPACITY)
 
     def _build_base_pixmap(self, img):
-        """整屏物理截图 → 逻辑尺寸的显示底图。
-
-        高 DPI 下 Qt 窗口是逻辑像素、mss 截图是物理像素，直接
-        ``drawPixmap(0, 0)`` 会让底图被裁掉右下部分（并导致选区内容错位）。
-        这里按显示器把物理截图缩放/拼接到逻辑尺寸：
-
-        - 普通屏（尺寸一致）：直接转换，行为与旧版完全一致；
-        - 单屏高 DPI：整图缩放到逻辑尺寸；
-        - 多屏混合 DPI：逐屏裁剪并缩放到各自的逻辑矩形。
-
-        注意：Qt 在混合 DPI 下各屏的逻辑矩形可能重叠，单个窗口只能按
-        一份逻辑画布显示，重叠区最终显示其中一块屏的内容；选区输出走
-        `_crop_region` 的逐屏物理映射，不受这一显示限制影响。
-        """
-        W, H = self._actual_w, self._actual_h
-        if img.size == (W, H) or W <= 0 or H <= 0:
-            return _pil_to_qpixmap(img)
-
-        display = Image.new("RGB", (W, H))
-        iw, ih = img.size
-        for m in sorted(self._screens, key=lambda m: max(m.sx, m.sy)):
-            # 逻辑矩形裁剪到窗口范围
-            lx = max(0, m.lx)
-            ly = max(0, m.ly)
-            rx = min(W, m.lx + m.lw)
-            ry = min(H, m.ly + m.lh)
-            if rx <= lx or ry <= ly:
-                continue
-            # 对应物理矩形（到整屏截图像素），按逻辑裁剪量反算
-            fx0, fy0 = m.local_to_physical(lx, ly)
-            fx1, fy1 = m.local_to_physical(rx, ry)
-            box = (max(0, min(int(round(fx0)), iw)),
-                   max(0, min(int(round(fy0)), ih)),
-                   max(0, min(int(round(fx1)), iw)),
-                   max(0, min(int(round(fy1)), ih)))
-            if box[2] <= box[0] or box[3] <= box[1]:
-                continue
-            crop = img.crop(box)
-            if crop.size != (rx - lx, ry - ly):
-                crop = crop.resize((rx - lx, ry - ly), Image.Resampling.LANCZOS)
-            display.paste(crop, (lx, ly))
-        return _pil_to_qpixmap(display)
+        """整屏物理截图 → 显示底图（物理坐标系下直接转换，无需缩放）。"""
+        return _pil_to_qpixmap(img)
 
     def _force_focus(self):
         """把键盘焦点强制拉回 overlay（重映射窗口后焦点可能落到之前的应用）。"""
@@ -364,8 +295,7 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
             #（避免每帧整图 PIL→QPixmap 转换；收笔后整图转换并清 patch）
             if self._brush_patch is not None:
                 pm, ox, oy = self._brush_patch
-                s = self._region_scale
-                p.drawPixmap(QPointF(l + ox / s, t + oy / s), pm)
+                p.drawPixmap(QPointF(l + ox, t + oy), pm)
             self._paint_border(p, l, t, r, b)
             if not self._dragging_box:
                 # 画框阶段不画手柄（与旧版轻量画框路径一致），定格完成后显示
@@ -480,9 +410,6 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
             return
         try:
             self._region_pixmap = _pil_to_qpixmap(self._region_img)
-            # 物理分辨率的选区图按 DPR 缩放绘制到逻辑选区矩形：
-            # 普通屏 DPR=1 行为不变；高 DPI 下显示尺寸正确且保留物理细节。
-            self._region_pixmap.setDevicePixelRatio(self._region_scale)
         except Exception:
             self._region_pixmap = None
 
@@ -513,7 +440,7 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
         if self._region_img is None:
             self._brush_patch = None
             return
-        margin = max(2 * self.width_attr * self._region_scale, 8)
+        margin = max(2 * self.width_attr, 8)
         W, H = self._region_img.size
         cx0, cy0 = max(0, int(x0) - margin), max(0, int(y0) - margin)
         cx1, cy1 = min(W, int(x1) + margin), min(H, int(y1) + margin)
@@ -524,7 +451,6 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
             return
         try:
             pm = _pil_to_qpixmap(self._region_img.crop((cx0, cy0, cx1, cy1)))
-            pm.setDevicePixelRatio(self._region_scale)
         except Exception:
             pm = None
         self._brush_patch = (pm, cx0, cy0) if pm is not None else None
@@ -561,9 +487,6 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
         self.full_img = full
         self._base_pixmap = self._build_base_pixmap(full)
         self._apply_window_opacity()
-        get_logger().info(
-            "freeze_selection: captured=%s expected_physical=%dx%d",
-            full.size, self.virtual_width, self.virtual_height)
 
     def _abort_capture(self, exc):
         """截屏/裁剪失败兜底：回到 select 模式并提示，异常不穿透 Qt 事件循环。"""
@@ -614,8 +537,7 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
         if text:
             self.undo.push(self._region_img.copy())
             # 字号随线宽旋钮联动（12 + 2×线宽），与其他工具行为一致
-            font_size = max(1, int(round((12 + 2 * self.width_attr)
-                                         * self._region_scale)))
+            font_size = max(1, int(round(12 + 2 * self.width_attr)))
             draw_text(self._region_img, (x, y), text, self.color, font_size)
             self._render_all()
 
@@ -744,9 +666,7 @@ class Selector(ToolbarMixin, MouseMixin, RegionMixin, QWidget):
             self._cancel()
             return
         l, t, _, _ = self._region
-        pos = (self._logical_origin_x + round(l),
-               self._logical_origin_y + round(t),
-               self._region_scale)
+        pos = (l + self.origin_x, t + self.origin_y, 1.0)
         self.result = region
         self._finish(lambda: self.on_pin(region, self._region_img, pos))
 

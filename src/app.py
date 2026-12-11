@@ -346,6 +346,10 @@ def main():
     _gui["mutex"] = mutex
     get_logger().info("screen-shot 启动")
 
+    # 禁用 Qt 自动 DPI 缩放：所有坐标使用物理像素（多屏混合 DPI 下
+    # Qt 逻辑坐标存在死区，物理坐标连续无间隙）。必须在 QApplication 前设置。
+    os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"
+
     app = QApplication(sys.argv)
     # 选区窗口 hide 后不应导致应用退出（本应用没有常驻主窗口）
     app.setQuitOnLastWindowClosed(False)

@@ -114,3 +114,30 @@ def test_same_size_monitors_vertical_pairing(monkeypatch):
     assert exact is True
     assert (mappings[0].py, mappings[0].ph) == (0, 500)
     assert (mappings[1].py, mappings[1].ph) == (500, 500)
+
+
+# ------------------------------------------------------------------ #
+# get_monitor_dpi_for_rect（物理坐标系重构新增）
+# ------------------------------------------------------------------ #
+
+def test_get_monitor_dpi_for_rect(monkeypatch):
+    """MonitorFromPoint + GetDpiForMonitor 返回显示器 DPI。"""
+    monkeypatch.setattr(screenmap.ctypes.windll.user32, "MonitorFromPoint",
+                        lambda point, flags: 12345)
+
+    class FakeShcore:
+        def GetDpiForMonitor(self, hmon, dpi_type, ptr, ptr_x):
+            ptr[0] = 144  # 150%
+            return 0
+
+    monkeypatch.setattr(screenmap.ctypes.windll, "shcore", FakeShcore())
+    dpi = screenmap.get_monitor_dpi_for_rect((0, 0, 3840, 2160))
+    assert dpi == 144.0
+
+
+def test_get_monitor_dpi_for_rect_fallback(monkeypatch):
+    """MonitorFromPoint 失败时返回 96.0（100%）。"""
+    monkeypatch.setattr(screenmap.ctypes.windll.user32, "MonitorFromPoint",
+                        lambda point, flags: None)
+    dpi = screenmap.get_monitor_dpi_for_rect((0, 0, 100, 100))
+    assert dpi == 96.0

@@ -38,8 +38,14 @@ def sel_env(qt_app, monkeypatch):
     """让 _virtual_screen_size 查询失败 → Selector 回退到传入的 width/height。
 
     保持旧版测试语义：_actual_w/h == 传入尺寸（scale 1.0、坐标 1:1）。
+    同时把显示器 DPI 查询 mock 为 96（DPR 1.0）：测试过程中 mss 会把进程设为
+    per-monitor DPI aware，之后 GetDpiForMonitor 返回机器显示器的真实 DPI
+    （如 150% 缩放机器返回 144），不 mock 则测试结果依赖机器缩放与测试顺序。
     """
+    from src.ui import selector_toolbar
     monkeypatch.setattr(sel_mod, "_virtual_screen_size", lambda: (0, 0))
+    monkeypatch.setattr(sel_mod, "get_monitor_dpi_for_rect", lambda rect: 96.0)
+    monkeypatch.setattr(selector_toolbar, "get_monitor_dpi_for_rect", lambda rect: 96.0)
     return sel_mod
 
 

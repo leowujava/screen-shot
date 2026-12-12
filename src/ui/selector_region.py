@@ -6,7 +6,7 @@
 
 物理坐标系重构后，所有坐标均为物理像素，无需逻辑↔物理映射。
 """
-from PIL import Image, ImageChops
+from PIL import ImageChops
 
 
 # 标注层二值化 LUT（0 → 0，其余 → 255）。

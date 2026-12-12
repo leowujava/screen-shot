@@ -30,10 +30,15 @@ def test_window_is_frameless_and_stays_on_top(qt_app):
     window.close()
 
 
-def test_initial_geometry_respects_dpr(qt_app):
+def test_initial_geometry_uses_physical_size(qt_app):
+    """物理坐标系下窗口初始尺寸 = 图像物理像素 × zoom（无 DPR 换算）。
+
+    物理坐标重构后 Qt 不做 DPI 缩放，钉图按物理分辨率显示，视觉尺寸与
+    选区在屏幕上一致；pos 里的 dpr 不再改变窗口尺寸。
+    """
     window = _window(qt_app, size=(100, 50), dpr=2.0)
     assert window.pos() == QPoint(10, 20)
-    assert (window.width(), window.height()) == (50, 25)
+    assert (window.width(), window.height()) == (100, 50)
     window.close()
 
 

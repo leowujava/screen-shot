@@ -107,6 +107,12 @@ class EditorWindow(QMainWindow):
         self._ocr_busy = True
         self.ocr_btn.setEnabled(False)
         img = self.image.copy()
+        # numpy 在主线程导入：PySide6 shiboken 的 feature_imported 钩子会在模块
+        # 导入时读取其源码（inspect.getsource，非线程安全），若在 worker 线程内
+        # 首次导入 numpy 会与主线程竞态，导致 access violation 崩溃。先在此导入，
+        # worker 线程（含 rapidocr 内部的 numpy 导入）只剩 sys.modules 查找，
+        # 不再触发钩子。
+        import numpy as np
 
         def run():
             try:
@@ -114,7 +120,6 @@ class EditorWindow(QMainWindow):
                 if engine is None:
                     self._ocr_failed.emit("未安装 OCR 引擎。")
                     return
-                import numpy as np
                 result = engine(np.array(img.convert("RGB")))
                 self._ocr_text_ready.emit(ocr_result_to_text(result))
             except Exception as exc:
